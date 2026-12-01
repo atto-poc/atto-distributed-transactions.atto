@@ -41,3 +41,27 @@ Keep state in explicit owners; use typed operations and bounded queues, with det
 
 Suggested layout: `src/` domain and adapters; `tests/` fixtures; `formal/` models; `bench/` workloads; `docs/` evidence. See [Atto specification](https://github.com/atto-lang/atto-spec) and [POC conformance](https://github.com/atto-poc/atto-poc-conformance).
 <!-- /atto-poc-roadmap-v1 -->
+
+<!-- atto-poc-implementation-v2 -->
+## Detailed implementation design (proposed)
+
+### Components and ownership
+Coordinator journal, participant state, transaction IDs, recovery worker. Define typed operations and explicit error outcomes; state mutation belongs to a single identified owner.
+
+### Algorithm and milestones
+Implement two-phase commit with durable prepare and decision records; lock or stage participant writes; retry decisions idempotently; acknowledge only after specified durability. Expose blocking under unavailable coordinator.
+
+### Executable acceptance workload
+Transfer between two shards, crash after prepare and after decision, recover and verify no partial transfer; simulate abort and duplicate messages.
+
+### Formal obligations
+Model atomicity and conservation across crashes/retries; distinguish 2PC blocking from safety. Document model bounds, assumptions and counterexamples; distinguish model evidence from implementation evidence.
+
+### Benchmark
+Commit latency, lock hold time and recovery duration. Record workload, source/compiler SHAs, runner, raw measurements and allocation/peak-memory data.
+
+### Delivery gates
+- Deterministic Atto fixture, independent oracle and negative tests.
+- Real guest integration, bounded resource tests and failure injection.
+- Formal checks and separate applicable backend qualification; AOT and zero-guest-GC require measured evidence. Host-only and zero-step CI do not certify guest execution.
+<!-- /atto-poc-implementation-v2 -->
