@@ -65,3 +65,7 @@ Commit latency, lock hold time and recovery duration. Record workload, source/co
 - Real guest integration, bounded resource tests and failure injection.
 - Formal checks and separate applicable backend qualification; AOT and zero-guest-GC require measured evidence. Host-only and zero-step CI do not certify guest execution.
 <!-- /atto-poc-implementation-v2 -->
+
+## Executable decision foundation (qualification pending)
+
+Bounded two-participant coordinator decision function, 108 state/input combinations and four SMT obligations. Assumes votes are trusted and already recorded. No network, durable prepare/decision, recovery or distributed atomicity claim.
