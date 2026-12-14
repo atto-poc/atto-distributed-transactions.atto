@@ -1,0 +1,16 @@
+{
+  "params": [
+    "op",
+    "decision",
+    "recorded",
+    "vote_a",
+    "vote_b"
+  ],
+  "operations": [
+    0,
+    1,
+    2
+  ],
+  "assertions": 243,
+  "reference": "(ite (= op 0) (ite (= decision 0) (ite (and (= vote_a 1) (= vote_b 1)) 1 (ite (or (= vote_a 2) (= vote_b 2)) 2 0)) decision) (ite (and (= op 2) (distinct recorded 0)) recorded decision))"
+}
