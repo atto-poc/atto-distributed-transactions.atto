@@ -1,3 +1,0 @@
-fnc main(): void {
-  stdio.stdout.println("PASS hello");
-}
