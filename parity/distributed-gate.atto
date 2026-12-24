@@ -1,5 +1,3 @@
-// Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
-// Target: eventually compile+run; not yet compiler-verified.
 // Bounded scalar projection; not native actor, persistence, or wire evidence.
 pub fnc gate(int op,int decision,int recorded,int vote_a,int vote_b): int {
   if op == 0 do

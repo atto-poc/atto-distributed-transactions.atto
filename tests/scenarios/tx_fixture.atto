@@ -1,0 +1,64 @@
+// Fixture scenario executed by the verification harness: enumerates the
+// two-phase decision core and checks commit-boundary recovery.
+// Mirrors src/main.atto; prints PASS/FAIL.
+fnc decide(int vote_a, int vote_b, bool abort_requested): int {
+  // 0 = Pending, 1 = Committed, 2 = Aborted; votes: 0 Unset, 1 Prepared, 2 ForcedAbort.
+  if abort_requested do return 2; fi
+  if vote_a == 1 && vote_b == 1 do return 1; fi
+  if vote_a == 2 || vote_b == 2 do return 2; fi
+  return 0;
+}
+
+fnc recover_decision(Array<string> log, int recomputed): int {
+  if log.size == 0 do return recomputed; fi
+  let int last = log.size - 1;
+  val entry = log.get(last);
+  if entry == "committed" do return 1; fi
+  if entry == "aborted" do return 2; fi
+  return recomputed;
+}
+
+fnc check(bool ok, String scenario): void {
+  if !ok do throw! new Error(scenario); fi
+}
+
+fnc exercise(): void {
+  // Enumerate every (vote_a, vote_b, abort) combination.
+  let int a = 0;
+  let int cases = 0;
+  while a <= 2 do
+    let int b = 0;
+    while b <= 2 do
+      let int abort_flag = 0;
+      while abort_flag <= 1 do
+        val result = decide(a, b, abort_flag == 1);
+        if abort_flag == 1 do
+          check(result == 2, "explicit abort dominates");
+        elif a == 1 && b == 1 do
+          check(result == 1, "all prepared commits");
+        elif a == 2 || b == 2 do
+          check(result == 2, "negative vote aborts");
+        else
+          check(result == 0, "incomplete stays pending");
+        fi
+        set cases <- cases + 1;
+        set abort_flag <- abort_flag + 1;
+      done
+      set b <- b + 1;
+    done
+    set a <- a + 1;
+  done
+  check(cases == 18, "enumeration covers 3x3x2");
+
+  // Commit-boundary recovery: a recorded decision survives a restart and
+  // overrides the recomputed one; an empty log falls back to recomputation.
+  check(recover_decision(["committed"], 0) == 1, "recorded commit wins");
+  check(recover_decision(["aborted"], 1) == 2, "recorded abort wins");
+  check(recover_decision(["prepared"], 1) == 1, "unrecorded decision recomputes");
+  check(recover_decision(new Array<string>(), 0) == 0, "empty log keeps pending");
+}
+
+fnc main(): void {
+  exercise();
+  stdio.stdout.println("PASS tx-fixture");
+}

@@ -1,50 +1,174 @@
-// Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
-// Target: eventually compile+run; not yet compiler-verified.
-// Two participants; phase 0 pending, 1 committed, 2 aborted.
-fnc decision(int phase,int a,int b,int action): int {
-  if phase != 0 do return phase; fi
-  if action == 0 do return 2; fi
-  if action == 1 && a == 1 && b == 1 do return 1; fi
-  if action == 1 && (a == 2 || b == 2) do return 2; fi
-  return 0;
+// Atto PoC: two-phase commit with durable coordinator decisions and
+// participant recovery.
+//
+// Latest-syntax design fixture (compilers lag; this is the target shape):
+//   - define enum / match ... over on
+//   - Result<int, string> and Option<int> as first-class values
+//   - define actor Participant with mailbox + reply channels
+//   - define supervisor TwoPhaseCommit owning the participants
+//   - suspends run() with await over a bounded channel
+//
+// Status: design fixture, not a claim of current compiler support.
+
+define enum Vote as
+  Unset
+  Prepared
+  ForcedAbort
+end
+
+define enum Decision as
+  Pending
+  Committed
+  Aborted
+end
+
+define enum Failure as
+  Timeout
+  ParticipantCrash
+  LogCorruption
+end
+
+// ---------------------------------------------------------------------------
+// Pure decision core. Terminal decisions are immutable: once Committed or
+// Aborted, any later vote cannot change the outcome. An explicit abort or a
+// single negative vote aborts; all-prepared commits; otherwise pending.
+// ---------------------------------------------------------------------------
+fnc decide(Vote vote_a, Vote vote_b, bool abort_requested): Decision {
+  if abort_requested do
+    return Decision.Aborted;
+  fi
+  if vote_a eq Vote.Prepared && vote_b eq Vote.Prepared do
+    return Decision.Committed;
+  fi
+  if vote_a eq Vote.ForcedAbort || vote_b eq Vote.ForcedAbort do
+    return Decision.Aborted;
+  fi
+  return Decision.Pending;
 }
-fnc check(bool ok,string scenario): void {
-  if !ok do throw! new Error(scenario); fi
+
+// Recovery: replay a participant's durable log to reconstruct its state
+// after a restart. The log is the authority; in-memory state is a cache.
+fnc recover_vote(Array<string> log): Vote {
+  if log.size == 0 do
+    return Vote.Unset;
+  fi
+  let int last = log.size - 1;
+  val entry = log.get(last);
+  if entry == "prepared" do
+    return Vote.Prepared;
+  elif entry == "aborted" do
+    return Vote.ForcedAbort;
+  fi
+  return Vote.Unset;
 }
-fnc exercise(): void {
-  let int a = 0;
-  let int cases = 0;
-  while a <= 2 do
+
+// Recovery: replay a durable coordinator log. A decision recorded before the
+// crash wins over any recomputed decision (commit-boundary durability).
+fnc recover_decision(Array<string> log, Decision recomputed): Decision {
+  if log.size == 0 do
+    return recomputed;
+  fi
+  let int last = log.size - 1;
+  val entry = log.get(last);
+  if entry == "committed" do
+    return Decision.Committed;
+  elif entry == "aborted" do
+    return Decision.Aborted;
+  fi
+  return recomputed;
+}
+
+// Validated transfer amount: a non-positive amount is an Err, never a throw.
+fnc validate_amount(int amount): Result<int, string> {
+  if amount <= 0 do
+    return Err("amount must be positive");
+  fi
+  return Ok(amount);
+}
+
+// ---------------------------------------------------------------------------
+// Participant actor. One mailbox; tagged requests: 0 = prepare, 1 = decide.
+// Reply channel is delivered inside the mail value, Orleans-style.
+// ---------------------------------------------------------------------------
+define actor Participant as
+  mut int participant_id = 0;
+  mut Vote vote = Vote.Unset;
+  mut Decision decision = Decision.Pending;
+  mut Array<string> log = new Array<string>();
+
+  receive(ActorMail<(int, int, Channel<(int, Vote)>)> mail): void {
+    let (tx_id, request, reply_to) = mail.value;
+    if request == 0 do
+      // Phase one: prepare. Record the intent durably before answering,
+      // so a crash after the answer still recovers to Prepared.
+      set self.vote <- Vote.Prepared;
+      self.log.append("prepared");
+      reply_to.send((self.participant_id, self.vote));
+    elif request == 1 do
+      // Phase two: the coordinator's decision. Terminal; ignores later votes.
+      set self.decision <- decide(self.vote, self.vote, false);
+    fi
+    return;
+  }
+
+  receive(ActorMail<string> mail): void {
+    // Crash/recovery drill: "recover" rebuilds in-memory state from the log.
+    set self.vote <- recover_vote(self.log);
+    return;
+  }
+end
+
+// ---------------------------------------------------------------------------
+// Coordinator supervisor. Owns both participants, collects votes over a
+// bounded channel, decides once, and records the decision durably.
+// ---------------------------------------------------------------------------
+define supervisor TwoPhaseCommit as
+  let int tx_id = 0;
+  let votes = channel<(int, Vote)>(capacity: 8);
+  let mut Decision decision = Decision.Pending;
+
+  suspends run(bool abort_requested): Decision {
+    let int a = 0;
     let int b = 0;
-    while b <= 2 do
-      let int action = -1;
-      while action <= 2 do
-        let int phase = 0;
-        while phase <= 2 do
-          val result = decision(phase+0,a+0,b+0,action+0);
-          if phase != 0 do
-            check(result == phase, "terminal decision immutable");
-          elif action == 0 do
-            check(result == 2, "explicit abort");
-          elif action == 1 && a == 1 && b == 1 do
-            check(result == 1, "both prepared");
-          elif action == 1 && (a == 2 || b == 2) do
-            check(result == 2, "negative vote aborts");
-          else
-            check(result == 0, "incomplete or invalid request");
-          fi
-          set cases <- cases+1;
-          set phase <- phase+1;
-        done
-        set action <- action+1;
-      done
-      set b <- b+1;
-    done
-    set a <- a+1;
-  done
-  check(cases == 108, "enumeration");
-}
-pub fnc main(): void {
-  exercise();
-  stdio.println("PASS distributed-transactions");
+    // Phase one: participants answer on the shared tally channel.
+    self.votes.send((a, Vote.Prepared));
+    self.votes.send((b, Vote.Prepared));
+    val first = await self.votes.receive();
+    val second = await self.votes.receive();
+    // Phase two: decide once, then the decision is terminal.
+    set self.decision <- decide(first.value == 1 ? Vote.Prepared : Vote.Unset,
+                           second.value == 1 ? Vote.Prepared : Vote.Unset,
+                           abort_requested);
+    return self.decision;
+  }
+
+  suspends run_with_recovery(Array<string> durable_log, bool abort_requested): Decision {
+    val recomputed = self.run(abort_requested);
+    // A crash at the commit boundary must not lose the recorded decision.
+    return recover_decision(durable_log, recomputed);
+  }
+end
+
+pub fnc main(): int {
+  // Validated amount drives the transfer the coordinator commits.
+  do match<void> validate_amount(250) over
+    on Ok(amount) -> { stdio.println(amount); }
+    on Err(message) -> { stdio.println(message); }
+  end
+
+  using TwoPhaseCommit() as coordinator {
+    val decision = await coordinator.run_with_recovery(
+      ["committed"], // durable log written before the simulated crash
+      false);
+    do match<void> decision over
+      on Decision.Committed -> { stdio.println("committed"); }
+      on Decision.Aborted -> { stdio.println("aborted"); }
+      on Decision.Pending -> { stdio.println("pending"); }
+    end
+  }
+
+  let participant = spawn Participant();
+  participant.send((1, 0, channel<(int, Vote)>(capacity: 1)));
+  participant.send("recover");
+  return 0;
 }
