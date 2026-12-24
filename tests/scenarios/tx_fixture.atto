@@ -19,7 +19,7 @@ fnc recover_decision(Array<string> log, int recomputed): int {
 }
 
 fnc check(bool ok, String scenario): void {
-  if !ok do rt fail(scenario); fi
+  if !ok do throw! new Error(scenario); fi
 }
 
 fnc exercise(): void {
@@ -41,12 +41,12 @@ fnc exercise(): void {
         else
           check(result == 0, "incomplete stays pending");
         fi
-        cases = cases + 1;
-        abort_flag = abort_flag + 1;
+        set cases <- cases + 1;
+        set abort_flag <- abort_flag + 1;
       done
-      b = b + 1;
+      set b <- b + 1;
     done
-    a = a + 1;
+    set a <- a + 1;
   done
   check(cases == 18, "enumeration covers 3x3x2");
 

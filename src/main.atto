@@ -101,19 +101,19 @@ define actor Participant as
     if request == 0 do
       // Phase one: prepare. Record the intent durably before answering,
       // so a crash after the answer still recovers to Prepared.
-      self.vote = Vote.Prepared;
+      set self.vote <- Vote.Prepared;
       self.log.append("prepared");
       reply_to.send((self.participant_id, self.vote));
     elif request == 1 do
       // Phase two: the coordinator's decision. Terminal; ignores later votes.
-      self.decision = decide(self.vote, self.vote, false);
+      set self.decision <- decide(self.vote, self.vote, false);
     fi
     return;
   }
 
   receive(ActorMail<string> mail): void {
     // Crash/recovery drill: "recover" rebuilds in-memory state from the log.
-    self.vote = recover_vote(self.log);
+    set self.vote <- recover_vote(self.log);
     return;
   }
 end
@@ -136,7 +136,7 @@ define supervisor TwoPhaseCommit as
     val first = await self.votes.receive();
     val second = await self.votes.receive();
     // Phase two: decide once, then the decision is terminal.
-    self.decision = decide(first.value == 1 ? Vote.Prepared : Vote.Unset,
+    set self.decision <- decide(first.value == 1 ? Vote.Prepared : Vote.Unset,
                            second.value == 1 ? Vote.Prepared : Vote.Unset,
                            abort_requested);
     return self.decision;
@@ -151,7 +151,7 @@ end
 
 pub fnc main(): int {
   // Validated amount drives the transfer the coordinator commits.
-  match validate_amount(250) over
+  do match<void> validate_amount(250) over
     on Ok(amount) -> { stdio.println(amount); }
     on Err(message) -> { stdio.println(message); }
   end
@@ -160,7 +160,7 @@ pub fnc main(): int {
     val decision = await coordinator.run_with_recovery(
       ["committed"], // durable log written before the simulated crash
       false);
-    match decision over
+    do match<void> decision over
       on Decision.Committed -> { stdio.println("committed"); }
       on Decision.Aborted -> { stdio.println("aborted"); }
       on Decision.Pending -> { stdio.println("pending"); }
