@@ -34,13 +34,13 @@ end
 // single negative vote aborts; all-prepared commits; otherwise pending.
 // ---------------------------------------------------------------------------
 fnc decide(Vote vote_a, Vote vote_b, bool abort_requested): Decision {
-  if abort_requested then
+  if abort_requested; do
     return Decision.Aborted;
   fi
-  if vote_a eq Vote.Prepared && vote_b eq Vote.Prepared then
+  if vote_a eq Vote.Prepared && vote_b eq Vote.Prepared; do
     return Decision.Committed;
   fi
-  if vote_a eq Vote.ForcedAbort || vote_b eq Vote.ForcedAbort then
+  if vote_a eq Vote.ForcedAbort || vote_b eq Vote.ForcedAbort; do
     return Decision.Aborted;
   fi
   return Decision.Pending;
@@ -49,14 +49,14 @@ fnc decide(Vote vote_a, Vote vote_b, bool abort_requested): Decision {
 // Recovery: replay a participant's durable log to reconstruct its state
 // after a restart. The log is the authority; in-memory state is a cache.
 fnc recover_vote(Array<string> log): Vote {
-  if log.size == 0 then
+  if log.size == 0; do
     return Vote.Unset;
   fi
   let int last = log.size - 1;
   val entry = log.get(last);
-  if entry == "prepared" then
+  if entry == "prepared"; do
     return Vote.Prepared;
-  elif entry == "aborted" then
+  elif entry == "aborted"; do
     return Vote.ForcedAbort;
   fi
   return Vote.Unset;
@@ -65,14 +65,14 @@ fnc recover_vote(Array<string> log): Vote {
 // Recovery: replay a durable coordinator log. A decision recorded before the
 // crash wins over any recomputed decision (commit-boundary durability).
 fnc recover_decision(Array<string> log, Decision recomputed): Decision {
-  if log.size == 0 then
+  if log.size == 0; do
     return recomputed;
   fi
   let int last = log.size - 1;
   val entry = log.get(last);
-  if entry == "committed" then
+  if entry == "committed"; do
     return Decision.Committed;
-  elif entry == "aborted" then
+  elif entry == "aborted"; do
     return Decision.Aborted;
   fi
   return recomputed;
@@ -80,7 +80,7 @@ fnc recover_decision(Array<string> log, Decision recomputed): Decision {
 
 // Validated transfer amount: a non-positive amount is an Err, never a throw.
 fnc validate_amount(int amount): Result<int, string> {
-  if amount <= 0 then
+  if amount <= 0; do
     return Err("amount must be positive");
   fi
   return Ok(amount);
