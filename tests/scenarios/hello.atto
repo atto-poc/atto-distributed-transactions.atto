@@ -7,11 +7,11 @@ define class Coordinator as
 
   pub fnc prepare(int vote_a, int vote_b): int {
     if self.decision != 0 do return self.decision; fi
-    self.votes = self.votes + 1;
+    set self.votes <- self.votes + 1;
     if vote_a == 1 && vote_b == 1 do
-      self.decision = 1;
+      set self.decision <- 1;
     elif vote_a == 2 || vote_b == 2 do
-      self.decision = 2;
+      set self.decision <- 2;
     fi
     return self.decision;
   }

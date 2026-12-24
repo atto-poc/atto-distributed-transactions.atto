@@ -33,14 +33,14 @@ fnc exercise(): void {
           else
             check(result == 0, "incomplete or invalid request");
           fi
-          cases = cases+1;
-          phase = phase+1;
+          set cases <- cases+1;
+          set phase <- phase+1;
         done
-        action = action+1;
+        set action <- action+1;
       done
-      b = b+1;
+      set b <- b+1;
     done
-    a = a+1;
+    set a <- a+1;
   done
   check(cases == 108, "enumeration");
 }
