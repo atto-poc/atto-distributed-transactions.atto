@@ -1,5 +1,47 @@
-// Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
-// Target: eventually compile+run; not yet compiler-verified.
+// Two-phase commit coordinator: both participants must prepare (vote 1)
+// to commit; any abort vote (2) aborts; anything else stays pending.
+// A decided transaction is terminal: later votes cannot change it.
+define class Coordinator as
+  mut int decision = 0;
+  mut int votes = 0;
+
+  pub fnc prepare(int vote_a, int vote_b): int {
+    if self.decision != 0 do return self.decision; fi
+    self.votes = self.votes + 1;
+    if vote_a == 1 && vote_b == 1 do
+      self.decision = 1;
+    elif vote_a == 2 || vote_b == 2 do
+      self.decision = 2;
+    fi
+    return self.decision;
+  }
+
+  pub fnc commit(): int {
+    if self.decision == 1 do return 1; fi
+    return 2;
+  }
+end
+
+fnc check(bool ok, string scenario): void {
+  if !ok do throw! new Error(scenario); fi
+}
+
+fnc exercise(): void {
+  let Coordinator both = new Coordinator();
+  check(both.prepare(1, 1) == 1, "both prepared commits");
+  check(both.commit() == 1, "commit after both prepared");
+  check(both.prepare(2, 2) == 1, "terminal decision is immutable");
+  let Coordinator one_aborts = new Coordinator();
+  check(one_aborts.prepare(1, 2) == 2, "one abort vote aborts");
+  check(one_aborts.commit() == 2, "aborted transaction does not commit");
+  let Coordinator pending = new Coordinator();
+  check(pending.prepare(0, 1) == 0, "undecided vote stays pending");
+  check(pending.prepare(1, 1) == 1, "later full prepare commits");
+  let Coordinator invalid = new Coordinator();
+  check(invalid.prepare(9, 9) == 0, "invalid votes do not decide");
+}
+
 pub fnc main(): void {
-  stdio.println("PASS hello");
+  exercise();
+  stdio.println("PASS distributed-transactions");
 }
